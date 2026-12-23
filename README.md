@@ -10,7 +10,8 @@ sopgen 把护理操作培训视频（钉钉 e护助手课程直播采集、本�
 ## 仓库与网页版入口
 
 - GitHub 私有仓库：https://github.com/sikadab/sopgen
-- 网页版是本地 Python 服务（Windows OCR / ffmpeg 在本机运行）：克隆后执行 `start_web.cmd`，打开 http://127.0.0.1:8787 。GitHub Pages 只托管静态页面，承载不了后端解析服务。
+- 网页版是 Python 服务（Windows OCR / ffmpeg 在本机运行）：克隆后执行 `start_web.cmd`，打开 http://127.0.0.1:8787 。GitHub Pages 只托管静态页面，承载不了后端解析服务。
+- 公开模式：`python -m sopgen web --host 0.0.0.0 --port 8787 --public`，仅开放“上传视频”解析（关闭本机路径、钉钉采集、运行记录、环境自检；单文件上限 300MB、最多 2 个任务并发），适合通过 cloudflared 隧道或反向代理给公网使用。
 
 ## 环境与依赖
 
@@ -78,7 +79,11 @@ python -m sopgen run --frames D:/AI/venipuncture/frames3 --out D:/AI/sopgen/out/
 - **示例成果 / 运行记录**：浏览交付版和已有解析结果，在线预览 Markdown、下载 Word。
 - **环境自检**：与 `sopgen doctor` 相同的检查项。
 
-网页版默认监听 `0.0.0.0:8787`，请只在可信的本机或局域网环境使用（没有登录鉴权）。任务在后台线程运行，页面轮询进度；端口被占用时用 `--port 8788`。新增文件：`sopgen/webapp.py`（HTTP 服务）、`sopgen/webui.html`（单页界面）、`start_web.cmd`（启动脚本）。
+网页版默认监听 `0.0.0.0:8787`，本机/局域网模式没有登录鉴权，请只在可信网络使用。要给公网用户使用，加上 `--public`：
+
+    python -m sopgen web --host 0.0.0.0 --port 8787 --public
+
+公开模式隐藏本机路径、钉钉采集、运行记录与环境自检入口，仅保留上传视频解析；上传接口限制单个文件 300MB，最多 2 个解析任务并发（超出返回 429）。公网访问需要一个公网可达的入口，可将 8787 端口通过 cloudflared 等隧道或 Nginx/Caddy 反向代理暴露；GitHub Pages 无法运行 Python 后端。任务在后台线程运行，页面轮询进度；端口被占用时用 `--port 8788`。新增文件：`sopgen/webapp.py`（HTTP 服务）、`sopgen/webui.html`（单页界面）、`start_web.cmd`（启动脚本）。
 
 ## 模板匹配与自动识别
 

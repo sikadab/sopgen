@@ -22,6 +22,14 @@ button,input,select{font:inherit; color:inherit;}
 button{cursor:pointer;}
 a{color:inherit;}
 [hidden]{display:none !important;}
+    .public-mode .seg-btn[data-mode="local"],
+    .public-mode .seg-btn[data-mode="capture"],
+    .public-mode #panel-local,
+    .public-mode #panel-capture,
+    .public-mode [data-view="history"],
+    .public-mode #view-history,
+    .public-mode .doctor-card,
+    .public-mode #view-help .help-card:last-child{display:none !important;}
 svg{display:block;}
 
 .app{display:flex; min-height:100vh; overflow-x:clip;}
@@ -452,7 +460,7 @@ svg{display:block;}
             <div class="hero-meta">
               <span class="chip">MP4 / MOV / AVI / MKV</span>
               <span class="chip">Word + Markdown</span>
-              <span class="chip">数据留在本机</span>
+              <span class="chip" id="chipPrivacy">数据留在本机</span>
             </div>
           </div>
         </div>
@@ -492,7 +500,7 @@ svg{display:block;}
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
                   </div>
                   <div class="dz-title">把视频拖到这里，或 <em>选择文件</em></div>
-                  <div class="dz-sub">支持 MP4 / MOV / AVI / MKV，建议 2GB 以内</div>
+                  <div class="dz-sub" id="dzSub">支持 MP4 / MOV / AVI / MKV，建议 2GB 以内</div>
                 </div>
                 <div class="file-chip" id="fileChip">
                   <div class="file-badge">VID</div>
@@ -529,7 +537,7 @@ svg{display:block;}
                   开始解析
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                 </button>
-                <span class="hint">解析在本机完成，画面不会上传到外部服务器。</span>
+                <span class="hint" id="uploadHint">解析在本机完成，画面不会上传到外部服务器。</span>
               </div>
             </div>
 
@@ -715,7 +723,7 @@ svg{display:block;}
             </ul>
             <p>解析会优先按画面标题和文件名匹配内置模板；匹配不到时输出通用草稿，并明确标出需要人工补充的部分。</p>
           </article>
-          <article class="card help-card">
+          <article class="card help-card doctor-card">
             <h2>环境自检</h2>
             <p>检查 Python 依赖、ffmpeg、OCR、PowerShell、音频组件和钉钉窗口。自检只读，不会修改任何文件。</p>
             <div class="help-actions">
@@ -759,7 +767,7 @@ svg{display:block;}
 <script>
 (function(){
   "use strict";
-  var state = { profiles: [], samples: [], history: [], pollTimer: null, selectedFile: null, activeJob: null, previewSeq: 0 };
+  var state = { profiles: [], samples: [], history: [], pollTimer: null, selectedFile: null, activeJob: null, previewSeq: 0, isPublic: false, uploadLimitMb: 300 };
   var VIEWS = {
     "new": { title: "新建生成" },
     "samples": { title: "示例成果" },
@@ -797,6 +805,7 @@ svg{display:block;}
   }
 
   function switchView(name){
+    if(state.isPublic && name === "history") name = "new";
     if(!VIEWS[name]) name = "new";
     $$(".nav-item").forEach(function(b){ b.classList.toggle("active", b.dataset.view === name); });
     $$(".view").forEach(function(v){ v.hidden = v.id !== "view-" + name; });
@@ -807,6 +816,7 @@ svg{display:block;}
   }
 
   function setMode(mode){
+    if(state.isPublic && mode !== "upload") mode = "upload";
     $$(".seg-btn[data-mode]").forEach(function(b){ b.classList.toggle("active", b.dataset.mode === mode); });
     $$(".mode-panel").forEach(function(p){ p.hidden = p.id !== "panel-" + mode; });
   }
@@ -903,7 +913,7 @@ svg{display:block;}
     $("#jobTitle").textContent = "正在上传视频";
     $("#jobMeta").textContent = file.name + " · " + fmtSize(file.size);
     setProgress(pct, "上传中 " + fmtSize(file.size * (ratio || 0)) + " / " + fmtSize(file.size));
-    $("#jobLog").textContent = "视频上传到本机服务后会自动开始解析。";
+    $("#jobLog").textContent = state.isPublic ? "视频正在上传，完成后会自动开始解析。" : "视频上传到本机服务后会自动开始解析。";
   }
   function showJobError(msg){
     $("#jobError").hidden = false;
@@ -915,6 +925,7 @@ svg{display:block;}
   function startUpload(){
     var file = state.selectedFile;
     if(!file){ showToast("先选择一个视频文件"); return; }
+    if(state.isPublic && file.size > state.uploadLimitMb * 1024 * 1024){ showToast("公开版单个视频上限 " + state.uploadLimitMb + " MB，请压缩或裁剪后再上传"); return; }
     var params = new URLSearchParams();
     params.set("filename", file.name);
     params.set("op", $("#up-op").value.trim());
@@ -938,7 +949,7 @@ svg{display:block;}
         showJobError((data && data.error) || ("上传失败（" + xhr.status + "）"));
       }
     };
-    xhr.onerror = function(){ showJobError("上传失败，请检查本地服务是否还在运行。"); };
+    xhr.onerror = function(){ showJobError(state.isPublic ? "上传失败，请检查网络后重试。" : "上传失败，请检查本地服务是否还在运行。"); };
     xhr.send(file);
   }
 
@@ -995,7 +1006,7 @@ svg{display:block;}
       if(state.activeJob !== jobId) return;
       renderJob(job);
       if(job.status === "done" || job.status === "error"){
-        if(job.status === "done") loadHistory();
+        if(job.status === "done" && !state.isPublic) loadHistory();
         return;
       }
     } catch(e) {
@@ -1410,7 +1421,20 @@ svg{display:block;}
       var info = results[0] || {};
       var profiles = results[1] || [];
       state.profiles = profiles;
-      $("#sideUrl").textContent = String(info.local_url || "").replace(/^https?:\/\//, "") || "127.0.0.1";
+      if(info.public_mode){
+        state.isPublic = true;
+        state.uploadLimitMb = Number(info.upload_limit_mb) || 300;
+        document.body.classList.add("public-mode");
+        $(".hero .eyebrow").textContent = "Nursing Operation Studio · 在线工作台";
+        $("#chipPrivacy").textContent = "在线解析";
+        $("#dzSub").textContent = "支持 MP4 / MOV / AVI / MKV，单个文件 " + state.uploadLimitMb + " MB 以内";
+        $("#uploadHint").textContent = "视频会上传到在线服务解析，完成后可下载文档。";
+        $(".input-card .card-sub").textContent = "上传一段操作视频，在线解析后即可下载标准文档。";
+        $(".online strong").textContent = "在线服务";
+        $("#view-help .page-head p").textContent = "上传一段操作视频，在线解析后可下载操作标准与评分标准文档。";
+        $("#view-help .help-card").innerHTML = "<h2>上传视频</h2><p>选择 MP4 / MOV / AVI / MKV 视频，填写操作名称（可选），点击“开始解析”。在线版单个文件上限 " + state.uploadLimitMb + " MB，解析完成后可在当前页面预览并下载 Word / Markdown 文档。</p>";
+      }
+      $("#sideUrl").textContent = state.isPublic ? location.host : (String(info.local_url || "").replace(/^https?:\/\//, "") || "127.0.0.1");
       $("#sideVer").textContent = "sopgen v" + (info.version || "");
       $("#profileBadge").textContent = "内置模板 " + profiles.length;
       fillProfileSelects(profiles);
@@ -1418,7 +1442,7 @@ svg{display:block;}
       showToast("无法连接本地服务：" + e.message);
     }
     loadSamples();
-    loadHistory();
+    if(!state.isPublic) loadHistory();
   }
 
   if(document.readyState === "loading"){

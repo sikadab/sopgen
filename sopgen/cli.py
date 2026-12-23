@@ -118,6 +118,7 @@ def main(argv=None):
     p_web.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0（允许局域网访问）")
     p_web.add_argument("--port", type=int, default=8787, help="监听端口，默认 8787")
     p_web.add_argument("--open", action="store_true", dest="open_browser", help="启动后自动打开浏览器")
+    p_web.add_argument("--public", action="store_true", dest="public_mode", help="公网模式：仅允许上传视频，隐藏本机路径/钉钉采集/运行记录")
 
     args = parser.parse_args(argv)
     if args.cmd is None:
@@ -125,7 +126,7 @@ def main(argv=None):
         return 0
     if args.cmd == "web":
         from .webapp import run_server
-        return run_server(args.host, args.port, args.open_browser)
+        return run_server(args.host, args.port, args.open_browser, public_mode=args.public_mode)
     if args.cmd == "doctor":
         res = _run_doctor()
         if args.json:

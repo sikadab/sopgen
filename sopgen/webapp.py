@@ -43,6 +43,14 @@ ALLOWED_SUFFIXES = {".md", ".docx", ".json", ".txt"}
 
 _jobs = {}
 _jobs_lock = threading.RLock()
+PUBLIC_MODE = False
+PUBLIC_UPLOAD_LIMIT = 300 * 1024 * 1024
+PUBLIC_MAX_ACTIVE = 2
+
+
+def _active_jobs_count():
+    with _jobs_lock:
+        return sum(1 for j in _jobs.values() if j.get("status") in ("queued", "running"))
 
 
 def _now_text():
@@ -94,6 +102,9 @@ def _job_log(job, text):
 
 def _public_job(job):
     with _jobs_lock:
+        result = job.get("result")
+        if PUBLIC_MODE and isinstance(result, dict):
+            result = {k: v for k, v in result.items() if k not in ("out_dir", "docs", "traceback")}
         data = {
             "id": job["id"],
             "input_type": job["input_type"],
@@ -102,11 +113,11 @@ def _public_job(job):
             "phase": job["phase"],
             "logs": job["logs"][-80:],
             "progress": dict(job.get("progress") or {}),
-            "result": job.get("result"),
+            "result": result,
             "files": list(job.get("files") or []),
             "error": job.get("error"),
-            "traceback": job.get("traceback"),
-            "out_dir": job.get("out_dir"),
+            "traceback": None if PUBLIC_MODE else job.get("traceback"),
+            "out_dir": None if PUBLIC_MODE else job.get("out_dir"),
             "out_name": Path(job["out_dir"]).name if job.get("out_dir") else "",
             "created": job["created"],
         }
@@ -183,7 +194,7 @@ def _run_pipeline_to_job(job, input_type, input_path, out_dir, kwargs):
         job["status"] = "running"
         job["phase"] = "正在读取输入"
         job["out_dir"] = str(out_dir)
-    _job_log(job, "开始解析：%s" % input_path)
+    _job_log(job, "开始解析：%s" % (Path(input_path).name if PUBLIC_MODE else input_path))
 
     def _progress(done, total, elapsed):
         pct = round(done * 100.0 / total, 1) if total else 0
@@ -544,12 +555,20 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/info":
                 port = self.server.server_address[1]
                 host = self.server.server_address[0]
-                self._send_json({
-                    "ok": True, "name": "sopgen", "version": __version__,
-                    "local_url": "http://127.0.0.1:%d" % port,
-                    "lan_urls": _lan_urls(port) if host in ("0.0.0.0", "", "::") else [],
-                    "output_root": str(WEB_RUN_ROOT),
-                })
+                if PUBLIC_MODE:
+                    self._send_json({
+                        "ok": True, "name": "sopgen", "version": __version__,
+                        "public_mode": True,
+                        "upload_limit_mb": PUBLIC_UPLOAD_LIMIT // (1024 * 1024),
+                    })
+                else:
+                    self._send_json({
+                        "ok": True, "name": "sopgen", "version": __version__,
+                        "public_mode": False,
+                        "local_url": "http://127.0.0.1:%d" % port,
+                        "lan_urls": _lan_urls(port) if host in ("0.0.0.0", "", "::") else [],
+                        "output_root": str(WEB_RUN_ROOT),
+                    })
                 return
             if path == "/api/profiles":
                 from .profiles import list_profiles
@@ -562,13 +581,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(_sample_sets())
                 return
             if path == "/api/history":
+                if PUBLIC_MODE:
+                    self._send_error_json(403, "公开版不提供运行记录")
+                    return
                 self._send_json(_history_items())
                 return
             if path == "/api/doctor":
+                if PUBLIC_MODE:
+                    self._send_error_json(403, "公开版不提供环境自检")
+                    return
                 from .cli import _run_doctor
                 self._send_json(_run_doctor())
                 return
             if path == "/api/jobs":
+                if PUBLIC_MODE:
+                    self._send_json([])
+                    return
                 with _jobs_lock:
                     jobs = [_public_job(j) for j in _jobs.values()]
                 jobs.sort(key=lambda x: x.get("created") or "", reverse=True)
@@ -623,12 +651,18 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         try:
             if path == "/api/jobs/local":
+                if PUBLIC_MODE:
+                    self._send_error_json(403, "公开版仅支持上传视频")
+                    return
                 self._post_local()
                 return
             if path == "/api/jobs/upload":
                 self._post_upload(qs)
                 return
             if path == "/api/jobs/capture":
+                if PUBLIC_MODE:
+                    self._send_error_json(403, "公开版不提供钉钉采集")
+                    return
                 self._post_capture()
                 return
             self._send_error_json(404, "接口不存在")
@@ -670,6 +704,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json({"ok": True, "job_id": job["id"]})
 
     def _post_upload(self, qs):
+        if PUBLIC_MODE and _active_jobs_count() >= PUBLIC_MAX_ACTIVE:
+            self._send_error_json(429, "当前解析任务较多，请稍后再试")
+            return
         filename = Path(qs.get("filename", ["video.mp4"])[0].replace("\\", "/")).name
         filename = _safe_name(filename, "video.mp4")
         try:
@@ -679,8 +716,9 @@ class Handler(BaseHTTPRequestHandler):
         if length <= 0:
             self._send_error_json(400, "上传内容为空")
             return
-        if length > 8 * 1024 * 1024 * 1024:
-            self._send_error_json(413, "文件超过 8GB 上限")
+        max_upload = PUBLIC_UPLOAD_LIMIT if PUBLIC_MODE else 8 * 1024 * 1024 * 1024
+        if length > max_upload:
+            self._send_error_json(413, "文件超过 %d MB 上限" % (max_upload // (1024 * 1024)))
             return
         UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -741,18 +779,23 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json({"ok": True, "job_id": job["id"], "seconds": seconds})
 
 
-def _banner(host, port):
+def _banner(host, port, public_mode=False):
     local = "http://127.0.0.1:%d" % port
     print("=" * 62, flush=True)
     print(" sopgen 网页版 v%s 已启动" % __version__, flush=True)
     print(" 本机访问：%s" % local, flush=True)
-    for url in _lan_urls(port):
-        print(" 局域网访问：%s" % url, flush=True)
+    if public_mode:
+        print(" 公开模式：仅开放上传视频（本机路径/钉钉采集/运行记录已关闭）", flush=True)
+    else:
+        for url in _lan_urls(port):
+            print(" 局域网访问：%s" % url, flush=True)
     print(" 按 Ctrl+C 停止服务", flush=True)
     print("=" * 62, flush=True)
 
 
-def run_server(host="0.0.0.0", port=8787, open_browser=False):
+def run_server(host="0.0.0.0", port=8787, open_browser=False, public_mode=False):
+    global PUBLIC_MODE
+    PUBLIC_MODE = bool(public_mode)
     try:
         httpd = SopgenHTTPServer((host, int(port)), Handler)
     except OSError as e:
@@ -761,7 +804,7 @@ def run_server(host="0.0.0.0", port=8787, open_browser=False):
             return 2
         raise
     actual_port = httpd.server_address[1]
-    _banner(host, actual_port)
+    _banner(host, actual_port, PUBLIC_MODE)
     if open_browser:
         def _open():
             time.sleep(0.6)
@@ -784,8 +827,9 @@ def main(argv=None):
     parser.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0（允许局域网访问）")
     parser.add_argument("--port", type=int, default=8787, help="监听端口，默认 8787")
     parser.add_argument("--open", action="store_true", dest="open_browser", help="启动后自动打开浏览器")
+    parser.add_argument("--public", action="store_true", dest="public_mode", help="公网模式：仅允许上传视频，隐藏本机路径/钉钉采集/运行记录")
     args = parser.parse_args(argv)
-    return run_server(args.host, args.port, args.open_browser)
+    return run_server(args.host, args.port, args.open_browser, public_mode=args.public_mode)
 
 
 if __name__ == "__main__":
