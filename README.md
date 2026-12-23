@@ -1,6 +1,6 @@
 # sopgen — 护理操作培训视频自动解析生成操作标准与评分标准
 
-sopgen 把护理操作培训视频（钉钉 e护助手课程直播采集、本地视频文件、已有帧目录均可）自动解析成两份文档：
+sopgen 把护理操作培训视频（钉钉 e护助手课程直播采集、钉钉课程回放录制、本地视频文件、已有帧目录均可）自动解析成两份文档：
 
 1. **操作标准**（SOP）：操作目的、适用范围、用物准备、按视频时间点排列的操作流程、注意事项、关键要点、并发症预防、考核评分要点。
 2. **操作评分标准（考生练习版）**：分阶段评分表（操作前准备 20 / 评估与核对 20 / 操作过程 40 / 操作后处理 20，合计 100），含视频时间点、扣分细则、练习方法与空白评分记录表。
@@ -11,7 +11,7 @@ sopgen 把护理操作培训视频（钉钉 e护助手课程直播采集、本�
 
 - GitHub 私有仓库：https://github.com/sikadab/sopgen
 - 网页版是 Python 服务（Windows OCR / ffmpeg 在本机运行）：克隆后执行 `start_web.cmd`，打开 http://127.0.0.1:8787 。GitHub Pages 只托管静态页面，承载不了后端解析服务。
-- 公开模式：`python -m sopgen web --host 0.0.0.0 --port 8787 --public`，仅开放“上传视频”解析（关闭本机路径、钉钉采集、运行记录、环境自检；单文件上限 300MB、最多 2 个任务并发），适合通过 cloudflared 隧道或反向代理给公网使用。
+- 公开模式：`python -m sopgen web --host 0.0.0.0 --port 8787 --public`，仅开放“上传视频”解析（关闭本机路径、钉钉采集、钉钉课程录制、运行记录、环境自检；单文件上限 300MB、最多 2 个任务并发），适合通过 cloudflared 隧道或反向代理给公网使用。
 
 ## 环境与依赖
 
@@ -19,6 +19,7 @@ sopgen 把护理操作培训视频（钉钉 e护助手课程直播采集、本�
 - 已安装依赖：Pillow、numpy、python-docx、winocr（Windows OCR，需要系统中文 OCR 语言包）
 - 可选依赖：`imageio-ffmpeg`（方式二视频输入必需；本机开发环境已放在 `vendor/` 下直接可用，但从 GitHub 克隆后该目录被忽略，需执行 `pip install -e ".[video]"`，或自备 ffmpeg 并通过 `FFMPEG_PATH`/PATH 提供）；`faster-whisper`（语音转写，未安装时跳过）
 - 钉钉采集模式还需要：钉钉 Windows 客户端已登录、窗口未最小化；`vendor/naudio/NAudio.dll` 用于 WASAPI 回环录音（该 496KB 文件已随仓库保留）
+- 钉钉课程录制还需要：Windows 桌面会话未锁屏/休眠，PowerShell 7（`pwsh`）与支持 `ddagrab`（Desktop Duplication）的 ffmpeg（当前 vendor 中 ffmpeg 已支持，也可通过 FFMPEG_PATH/PATH 提供）
 
 在 Windows 上执行命令前建议设置 `PYTHONUTF8=1`，避免中文输出乱码。
 
@@ -30,7 +31,7 @@ python -m sopgen doctor          # 或 --json
 
 会逐项检查 Python 与 python-docx/Pillow/numpy/winocr、ffmpeg、faster-whisper（可选）、pwsh、NAudio.dll 以及当前是否检测到可见的钉钉主窗口；核心依赖缺失时退出码为 1。`--op` 可写作 `--type`，`--frames` 可写作 `--frames-dir`。
 
-## 三种输入方式
+## 输入方式
 
 ### 方式一：钉钉客户端实时采集（capture）
 
@@ -65,6 +66,16 @@ python -m sopgen run --video D:/path/to/video.mp4 --out D:/AI/sopgen/out/my_run 
 python -m sopgen run --frames D:/AI/venipuncture/frames3 --out D:/AI/sopgen/out/test_frames --overwrite
 ```
 
+### 方式四：钉钉课程回放录制（record）
+
+适合“电脑钉钉里能播放课程回放，但页面没有下载按钮”的情况（例如培训学习/考试系统里的课程）。仅本地/局域网网页工作台提供，不绕过登录、权限或 DRM。
+
+1. 打开网页工作台，切到 **钉钉课程录制** 页签，填写操作名（可配合模板/日期，可选是否录系统声音）。
+2. 点击 **开始录制**，3 秒倒计时后切回钉钉播放课程。录制的是**主显示器整个屏幕** + 系统声音回环，请保持课程窗口可见，不要最小化/锁屏；建议关闭钉钉提示音和其他播放器，避免录进杂音。
+3. 播放结束后回到网页，点击 **停止录制并解析**。服务端会用 ffmpeg 封装出 `course.mp4`，并自动送入现有解析流水线，完成后在页面下载两份文档。
+
+录制最长 2 小时，实时进行（播放多久就录多久）；停止后自动解析。底层：ffmpeg `ddagrab` 抓主屏（10 fps）+ PowerShell/NAudio WASAPI 回环录音，合并为 H.264/AAC MP4。画面全黑（DRM 保护、硬件叠加或锁屏）会明确报错。对应接口：`POST /api/jobs/record`（body：`op_type`/`profile`/`date`/`audio`）与 `POST /api/jobs/<id>/stop`；录制任务产物在任务输出目录的 `course.mp4`、`recording.json` 及 `raw/`/`fused/`/`docs/`/`review/`。`--public` 公开模式下禁用该接口和页面入口。
+
 ## 网页版（本地网站）
 
 不想敲命令行时，可以用浏览器工作台。双击 `start_web.cmd`，或执行：
@@ -76,6 +87,7 @@ python -m sopgen run --frames D:/AI/venipuncture/frames3 --out D:/AI/sopgen/out/
 - **上传视频**：把视频传到本机服务后解析。
 - **本地路径**：填写本机视频文件、帧目录或采集目录路径，不复制文件。
 - **钉钉采集**：设置采集时长与抓帧间隔，点击开始后切回钉钉播放视频，采集结束自动解析。
+- **钉钉课程录制**：只录钉钉窗口所在的主屏与系统声音，适合钉钉课程回放没有下载按钮的情况；停止后自动生成 MP4 并解析（最长 2 小时，仅本地/局域网模式提供）。
 - **示例成果 / 运行记录**：浏览交付版和已有解析结果，在线预览 Markdown、下载 Word。
 - **环境自检**：与 `sopgen doctor` 相同的检查项。
 
@@ -83,7 +95,7 @@ python -m sopgen run --frames D:/AI/venipuncture/frames3 --out D:/AI/sopgen/out/
 
     python -m sopgen web --host 0.0.0.0 --port 8787 --public
 
-公开模式隐藏本机路径、钉钉采集、运行记录与环境自检入口，仅保留上传视频解析；上传接口限制单个文件 300MB，最多 2 个解析任务并发（超出返回 429）。公网访问需要一个公网可达的入口，可将 8787 端口通过 cloudflared 等隧道或 Nginx/Caddy 反向代理暴露；GitHub Pages 无法运行 Python 后端。任务在后台线程运行，页面轮询进度；端口被占用时用 `--port 8788`。新增文件：`sopgen/webapp.py`（HTTP 服务）、`sopgen/webui.html`（单页界面）、`start_web.cmd`（启动脚本）。
+公开模式隐藏本机路径、钉钉采集、钉钉课程录制、运行记录与环境自检入口，仅保留上传视频解析；上传接口限制单个文件 300MB，最多 2 个解析任务并发（超出返回 429）。公网访问需要一个公网可达的入口，可将 8787 端口通过 cloudflared 等隧道或 Nginx/Caddy 反向代理暴露；GitHub Pages 无法运行 Python 后端。任务在后台线程运行，页面轮询进度；端口被占用时用 `--port 8788`。新增文件：`sopgen/webapp.py`（HTTP 服务）、`sopgen/webui.html`（单页界面）、`start_web.cmd`（启动脚本）。
 
 ## 模板匹配与自动识别
 
@@ -127,12 +139,13 @@ cd /d/AI/sopgen
 PYTHONUTF8=1 C:/Users/86185/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe -m unittest discover -s tests -v
 ```
 
-测试覆盖：形近字清洗、标签分类、时钟解析与暂停校准、时间槽 nth/exclude 匹配、PPT 材料/注意事项/案例抽取、通用草稿与模板渲染、机器校验、帧目录端到端流程，以及网页服务的接口与文件 URL 生成。
+测试覆盖：形近字清洗、标签分类、时钟解析与暂停校准、时间槽 nth/exclude 匹配、PPT 材料/注意事项/案例抽取、通用草稿与模板渲染、机器校验、帧目录端到端流程，以及网页服务的接口与文件 URL 生成、录制命令构造、录制停止与公开模式拦截。
 
 ## 已知限制
 
 - OCR 依赖 Windows 中文 OCR，个别小字/装饰字会识别失败；没有画面文字标签的动作（如实际消毒操作、墙面小字“标本存放处”）不会凭空生成时间点，文档以“—”标注缺口。
 - 采集模式抓的是当前桌面上的钉钉窗口画面，需要视频处于播放状态、窗口可见；录制系统声音依赖当前音频输出设备，静音播放时 audio.wav 可能为空。
+- 钉钉课程录制录的是**主显示器整个桌面**（10 fps 录屏 + 系统声音回环），录制期间请不要操作/遮挡课程窗口或播放其他声音；只支持有声音输出的 Windows 桌面会话，空白静音时自动生成无声视频。课程若使用 DRM/独占硬件叠加导致画面全黑会报错，这种受保护内容请使用课程本身提供的合法下载/回放渠道。
 - 语音转写（faster-whisper）为可选依赖，未安装时在 `meta.json` 的 asr_status 中说明跳过，不影响画面解析。
 - 通用草稿的评分标准只给框架与视频步骤，不包含官方单项分值与扣分细则，需人工补充。
 
@@ -141,7 +154,7 @@ PYTHONUTF8=1 C:/Users/86185/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/p
 ```
 sopgen/
   sopgen/
-    cli.py, pipeline.py, collect.py, webapp.py, webui.html, menu.py
+    cli.py, pipeline.py, collect.py, record.py, webapp.py, webui.html, menu.py
     ocr.py, timeline.py, clean.py, structure.py, media.py
     validate.py, review.py
     profiles.py, profiles/<操作名>/

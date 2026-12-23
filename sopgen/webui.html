@@ -24,8 +24,10 @@ a{color:inherit;}
 [hidden]{display:none !important;}
     .public-mode .seg-btn[data-mode="local"],
     .public-mode .seg-btn[data-mode="capture"],
+    .public-mode .seg-btn[data-mode="record"],
     .public-mode #panel-local,
     .public-mode #panel-capture,
+    .public-mode #panel-record,
     .public-mode [data-view="history"],
     .public-mode #view-history,
     .public-mode .doctor-card,
@@ -181,6 +183,9 @@ svg{display:block;}
 .btn.ghost{background:#fff; color:var(--ink); border:1px solid #d5e1dc;}
 .btn.ghost:hover{background:#f3f9f6; color:var(--teal);}
 .btn.small{padding:7px 11px; font-size:12px; border-radius:9px;}
+.btn.danger{background:#b83b32;}
+.btn.danger:hover{background:#9c2f27;}
+.job-stop-row{margin-top:12px;}
 
 .callout{background:#f3f9f6; border:1px solid #d5e8e1; border-radius:14px; padding:14px 16px 14px 18px; margin-bottom:16px;}
 .callout-title{font-size:12px; font-weight:800; color:var(--teal); margin-bottom:8px; letter-spacing:.04em;}
@@ -472,7 +477,7 @@ svg{display:block;}
                 <span class="step-no">01</span>
                 <div>
                   <h2 class="card-title">选择视频来源</h2>
-                  <p class="card-sub">上传文件、填写本机路径，或直接从钉钉窗口实时采集。</p>
+                  <p class="card-sub">上传文件、填写本机路径，或从钉钉窗口采集、录制课程回放。</p>
                 </div>
               </div>
             </div>
@@ -489,6 +494,10 @@ svg{display:block;}
               <button type="button" class="seg-btn" data-mode="capture" role="tab">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
                 钉钉采集
+              </button>
+              <button type="button" class="seg-btn" data-mode="record" role="tab">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg>
+                钉钉课程录制
               </button>
             </div>
 
@@ -628,6 +637,42 @@ svg{display:block;}
                 <span class="hint">采集结束后会自动开始解析，请保持页面打开。</span>
               </div>
             </div>
+
+            <div class="mode-panel" id="panel-record" hidden>
+              <div class="callout">
+                <div class="callout-title">钉钉课程录制</div>
+                <ol>
+                  <li>在电脑钉钉打开要学习的课程 / 直播回放，确认能正常播放（没有下载按钮也可以）。</li>
+                  <li>填写下面的操作名称和模板，点击“开始录制课程”，随后切回钉钉并播放课程。</li>
+                  <li>录完回到本页点击任务面板里的“停止录制并解析”，系统会封装 MP4 并自动生成文档。</li>
+                </ol>
+                <div class="callout-note">录制的是整个主屏幕并同步录制电脑系统声音，课程播放窗口请保持可见、不要最小化或锁屏；建议关闭钉钉提示音和其他播放器，避免录进其他声音。录制为实时进行，最长 2 小时；如果课程受 DRM 保护或使用硬件叠加导致画面全黑，会提示失败。仅录制你有权学习、留存的内容，本工具不绕过登录、权限或 DRM。</div>
+              </div>
+              <div class="form-grid">
+                <div class="field span-3">
+                  <label for="rc-op">操作名称 <span>可选</span></label>
+                  <input id="rc-op" type="text" placeholder="如 静脉采血技术；留空将按画面标题识别">
+                </div>
+                <div class="field">
+                  <label for="rc-profile">内置模板</label>
+                  <select id="rc-profile"><option value="">自动识别</option></select>
+                </div>
+                <div class="field span-2">
+                  <label for="rc-date">文档日期 <span>可选</span></label>
+                  <input id="rc-date" type="text" placeholder="如 2026年12月23日">
+                </div>
+              </div>
+              <div class="check-row">
+                <label class="check"><input type="checkbox" id="rc-audio" checked><span>同时录制系统声音（供后续语音转写）</span></label>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn primary" id="startRecord">
+                  开始录制课程
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/></svg>
+                </button>
+                <span class="hint">点击后有 3 秒倒计时；录制期间请保持本页打开，停止按钮会出现在下方任务面板。</span>
+              </div>
+            </div>
           </section>
 
           <aside class="card side-card">
@@ -665,6 +710,10 @@ svg{display:block;}
           </div>
           <div class="progress"><div class="progress-bar" id="jobBar"></div></div>
           <div class="progress-meta"><span id="jobPhase">准备中</span><span id="jobPercent">0%</span></div>
+          <div class="form-actions job-stop-row" id="jobStopRow" hidden>
+            <button type="button" class="btn danger small" id="jobStop">停止录制并解析</button>
+            <span class="hint" id="jobStopHint">录制中；停止后会封装并自动解析。</span>
+          </div>
           <pre class="job-log" id="jobLog">等待任务启动…</pre>
           <div class="notice notice-bad" id="jobError" hidden></div>
           <div id="jobResult" hidden>
@@ -711,15 +760,16 @@ svg{display:block;}
         <div class="page-head">
           <div class="eyebrow">Guide</div>
           <h1>使用说明</h1>
-          <p>三种输入方式都指向同一条解析流水线。需要的话，可以在下面跑一次环境自检。</p>
+          <p>四种输入方式都指向同一条解析流水线。需要的话，可以在下面跑一次环境自检。</p>
         </div>
         <div class="help-grid">
           <article class="card help-card">
-            <h2>三种输入方式</h2>
+            <h2>四种输入方式</h2>
             <ul>
               <li><strong>上传视频</strong>：浏览器把视频传到本机服务，适合文件放在别处或想直接拖进来。</li>
               <li><strong>本地路径</strong>：填写这台电脑上的视频文件、抽帧目录或采集目录，不复制文件，速度最快。</li>
               <li><strong>钉钉采集</strong>：对钉钉窗口实时抓帧，适合没有本地视频、只能在客户端里播放的情况。</li>
+              <li><strong>钉钉课程录制</strong>：录制主屏幕和系统声音，适合能播放但没有下载按钮的课程 / 直播回放；录完停止后自动解析。</li>
             </ul>
             <p>解析会优先按画面标题和文件名匹配内置模板；匹配不到时输出通用草稿，并明确标出需要人工补充的部分。</p>
           </article>
@@ -788,6 +838,12 @@ svg{display:block;}
     if(n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
     return (n / 1024 / 1024).toFixed(2) + " MB";
   }
+  function fmtElapsed(sec){
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    function pad(n){ return (n < 10 ? "0" : "") + n; }
+    return h ? (pad(h) + ":" + pad(m) + ":" + pad(s)) : (pad(m) + ":" + pad(s));
+  }
   function showToast(msg){
     var t = $("#toast");
     t.textContent = msg;
@@ -822,7 +878,7 @@ svg{display:block;}
   }
 
   function fillProfileSelects(profiles){
-    $$("#up-profile, #lc-profile, #cp-profile").forEach(function(sel){
+    $$("#up-profile, #lc-profile, #cp-profile, #rc-profile").forEach(function(sel){
       var html = '<option value="">自动识别</option>';
       (profiles || []).forEach(function(p){
         var value = p.id || p.display_title || "";
@@ -905,6 +961,9 @@ svg{display:block;}
     $("#jobError").hidden = true;
     $("#jobError").textContent = "";
     $("#jobResult").hidden = true;
+    $("#jobStopRow").hidden = true;
+    $("#jobStop").disabled = false;
+    $("#jobStop").textContent = "停止录制并解析";
     state.activeJob = null;
     if(state.pollTimer){ clearTimeout(state.pollTimer); state.pollTimer = null; }
   }
@@ -980,7 +1039,37 @@ svg{display:block;}
     postJob("/api/jobs/capture", payload, "钉钉实时采集");
   }
 
+  function startRecord(){
+    var payload = {
+      op_type: $("#rc-op").value.trim(),
+      profile: $("#rc-profile").value,
+      date: $("#rc-date").value.trim(),
+      audio: $("#rc-audio").checked
+    };
+    postJob("/api/jobs/record", payload, "钉钉课程录制");
+  }
+
+  async function stopRecord(){
+    if(!state.activeJob) return;
+    if(!confirm("停止录制并开始解析？")) return;
+    var btn = $("#jobStop");
+    btn.disabled = true;
+    btn.textContent = "正在停止…";
+    try {
+      await api("/api/jobs/" + encodeURIComponent(state.activeJob) + "/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      });
+    } catch(e) {
+      btn.disabled = false;
+      btn.textContent = "停止录制并解析";
+      showToast("停止失败：" + e.message);
+    }
+  }
+
   async function postJob(url, payload, label){
+    if(state.activeJob && !$("#jobStopRow").hidden){ showToast("当前正在录制课程，请先停止录制再开始新任务"); return; }
     resetJobPanel(label, "正在提交任务…");
     try {
       var data = await api(url, {
@@ -1018,7 +1107,7 @@ svg{display:block;}
   function renderJob(job){
     $("#jobPanel").hidden = false;
     $("#jobTitle").textContent = job.title || "解析任务";
-    var typeLabel = { video: "视频", frames: "帧目录", capture: "钉钉采集" }[job.input_type] || job.input_type || "";
+    var typeLabel = { video: "视频", frames: "帧目录", capture: "钉钉采集", record: "钉钉课程录制" }[job.input_type] || job.input_type || "";
     var parts = [];
     if(typeLabel) parts.push(typeLabel);
     if(job.created) parts.push(job.created);
@@ -1029,13 +1118,28 @@ svg{display:block;}
     logEl.textContent = (job.logs || []).join("\n") || "等待任务输出…";
     if(atBottom) logEl.scrollTop = logEl.scrollHeight;
     var pct = job.progress && job.progress.percent != null ? job.progress.percent : 0;
-    if(job.status === "running"){ setStatus("running", "解析中"); setProgress(pct, job.phase || "处理中"); }
+    var isRecording = job.input_type === "record" && job.status === "running" && (job.stoppable || job.stop_requested);
+    if(job.status === "running"){
+      if(isRecording) setStatus("running", job.stop_requested ? "正在停止…" : "录制中");
+      else setStatus("running", "解析中");
+      setProgress(pct, job.phase || "处理中");
+    }
     else if(job.status === "queued"){ setStatus("", "排队中"); }
     else if(job.status === "done"){
       setStatus("done", (job.result && job.result.validation_ok === false) ? "完成 · 待复核" : "已完成");
       setProgress(100, "完成");
     } else if(job.status === "error"){
       setStatus("error", "失败"); setProgress(100, "失败");
+    }
+    var canStop = job.input_type === "record" && job.status === "running" && !!job.stoppable;
+    $("#jobStopRow").hidden = !canStop;
+    if(canStop){
+      var stopBtn = $("#jobStop");
+      stopBtn.disabled = !!job.stop_requested;
+      stopBtn.textContent = job.stop_requested ? "正在停止…" : "停止录制并解析";
+      $("#jobStopHint").textContent = job.stop_requested
+        ? "已收到停止指令，正在封装录制文件…"
+        : ("已录制 " + fmtElapsed(job.record_elapsed || 0) + "；停止后会封装并自动解析。");
     }
     if(job.error){
       $("#jobError").hidden = false;
@@ -1304,7 +1408,7 @@ svg{display:block;}
       var badges = [];
       badges.push('<span class="tag ' + (h.validation_ok ? "ok" : "warn") + '">' + (h.validation_ok ? "机器校验通过" : "待复核") + '</span>');
       badges.push('<span class="tag">' + esc(h.profile ? ("模板 · " + h.profile) : "通用草稿") + '</span>');
-      var inputLabel = { video: "视频文件", frames: "帧目录", capture: "钉钉采集" }[h.input_type] || (h.input_type || "");
+      var inputLabel = { video: "视频文件", frames: "帧目录", capture: "钉钉采集", record: "钉钉课程录制" }[h.input_type] || (h.input_type || "");
       var meta = [];
       if(inputLabel) meta.push(inputLabel);
       if(h.created) meta.push(h.created);
@@ -1398,6 +1502,8 @@ svg{display:block;}
     $("#startUpload").addEventListener("click", startUpload);
     $("#startLocal").addEventListener("click", startLocal);
     $("#startCapture").addEventListener("click", startCapture);
+    $("#startRecord").addEventListener("click", startRecord);
+    $("#jobStop").addEventListener("click", stopRecord);
     $("#doctorBtn").addEventListener("click", runDoctor);
     var placeholders = {
       video: "D:/AI/video/操作视频.mp4",

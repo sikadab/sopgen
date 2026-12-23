@@ -1,4 +1,4 @@
-param([string]$out = "audio.wav", [int]$seconds = 900)
+param([string]$out = "audio.wav", [int]$seconds = 900, [string]$stopFile = "")
 $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $candidates = @(
@@ -29,6 +29,9 @@ public static class SopRec {
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 [SopRec]::Start($out)
 "recording started"
-Start-Sleep -Seconds ([int]$seconds)
+while ($sw.Elapsed.TotalSeconds -lt $seconds) {
+  if ($stopFile -and (Test-Path -LiteralPath $stopFile)) { break }
+  Start-Sleep -Milliseconds 150
+}
 $n = [SopRec]::Stop()
 "audio done bytes=$n ms=$($sw.ElapsedMilliseconds)"

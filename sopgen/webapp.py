@@ -79,6 +79,10 @@ def _new_job(input_type, title):
         "error": None,
         "traceback": None,
         "out_dir": None,
+        "record_elapsed": 0,
+        "record_seconds": 0,
+        "stoppable": False,
+        "stop_requested": False,
         "created": _now_text(),
         "started": time.time(),
     }
@@ -119,6 +123,10 @@ def _public_job(job):
             "traceback": None if PUBLIC_MODE else job.get("traceback"),
             "out_dir": None if PUBLIC_MODE else job.get("out_dir"),
             "out_name": Path(job["out_dir"]).name if job.get("out_dir") else "",
+            "record_elapsed": job.get("record_elapsed", 0),
+            "record_seconds": job.get("record_seconds", 0),
+            "stoppable": bool(job.get("stoppable")),
+            "stop_requested": bool(job.get("stop_requested")),
             "created": job["created"],
         }
     return data
@@ -257,6 +265,68 @@ def _start_capture_job(job, capture_dir, result_dir, seconds, interval_ms, audio
                 job["error"] = str(e)
                 job["traceback"] = traceback.format_exc()[-4000:]
     threading.Thread(target=work, daemon=True, name="sopgen-cap-" + job["id"]).start()
+
+
+def _start_record_job(job, out_dir, audio, kwargs):
+    from .record import fmt_elapsed, record_screen
+
+    stop_event = threading.Event()
+    with _jobs_lock:
+        job["stop_event"] = stop_event
+
+    def work():
+        try:
+            rec_dir = Path(out_dir)
+            rec_dir.mkdir(parents=True, exist_ok=True)
+            with _jobs_lock:
+                job["status"] = "running"
+                job["phase"] = "准备录制课程"
+                job["out_dir"] = str(rec_dir)
+                job["stoppable"] = True
+                job["stop_requested"] = False
+
+            def rec_phase(text):
+                _job_log(job, text)
+                with _jobs_lock:
+                    job["phase"] = text
+
+            def rec_tick(elapsed):
+                with _jobs_lock:
+                    job["record_elapsed"] = round(float(elapsed), 1)
+                    job["phase"] = "录制中 " + fmt_elapsed(elapsed)
+
+            meta = record_screen(str(rec_dir), stop_event=stop_event, audio=audio,
+                                 phase=rec_phase, tick=rec_tick, max_seconds=7200, countdown=3)
+            if meta.get("cancelled"):
+                _job_log(job, "录制在倒计时阶段已取消")
+                with _jobs_lock:
+                    job["record_elapsed"] = 0
+                    job["phase"] = "已取消录制"
+                    job["status"] = "error"
+                    job["error"] = "录制在倒计时阶段已取消。"
+                    job["stoppable"] = False
+                    job["stop_requested"] = False
+                return
+            with _jobs_lock:
+                job["record_seconds"] = meta.get("seconds", 0)
+                job["record_elapsed"] = meta.get("seconds", 0)
+                job["stoppable"] = False
+                job["stop_requested"] = False
+                job["phase"] = "录制完成，准备解析"
+            if meta.get("warning"):
+                _job_log(job, meta["warning"])
+            _job_log(job, "录制完成（%s），开始解析录制文件" % fmt_elapsed(meta.get("seconds", 0)))
+            _run_pipeline_to_job(job, "video", meta["video"], rec_dir, kwargs)
+        except Exception as e:
+            _job_log(job, "错误：" + str(e))
+            with _jobs_lock:
+                job["status"] = "error"
+                job["phase"] = "失败"
+                job["error"] = str(e)
+                job["traceback"] = traceback.format_exc()[-4000:]
+                job["stoppable"] = False
+                job["stop_requested"] = False
+    threading.Thread(target=work, daemon=True, name="sopgen-rec-" + job["id"]).start()
 
 
 def _pipeline_kwargs(op_type, profile, interval, date_display, audio):
@@ -665,6 +735,18 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._post_capture()
                 return
+            if path == "/api/jobs/record":
+                if PUBLIC_MODE:
+                    self._send_error_json(403, "公开版不提供钉钉课程录制")
+                    return
+                self._post_record()
+                return
+            if path.startswith("/api/jobs/") and path.endswith("/stop"):
+                if PUBLIC_MODE:
+                    self._send_error_json(403, "公开版不提供钉钉课程录制")
+                    return
+                self._post_stop()
+                return
             self._send_error_json(404, "接口不存在")
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -778,6 +860,48 @@ class Handler(BaseHTTPRequestHandler):
         _start_capture_job(job, capture_dir, result_dir, seconds, interval_ms, audio, kwargs)
         self._send_json({"ok": True, "job_id": job["id"], "seconds": seconds})
 
+    def _post_record(self):
+        body = self._read_json()
+        audio = bool(body.get("audio", True))
+        op_type = str(body.get("op_type") or "").strip() or None
+        profile = str(body.get("profile") or "").strip() or None
+        date_display = str(body.get("date") or "").strip() or None
+        title = op_type or profile or "钉钉课程录制"
+        job = _new_job("record", title)
+        out_dir = _make_out_dir(title)
+        kwargs = _pipeline_kwargs(op_type, profile, 0.85, date_display, audio)
+        kwargs["overwrite"] = True  # 录制文件就在 out_dir 里，解析写回同目录
+        _start_record_job(job, out_dir, audio, kwargs)
+        self._send_json({"ok": True, "job_id": job["id"], "max_seconds": 7200})
+
+    def _post_stop(self):
+        parsed = urlparse(self.path)
+        parts = parsed.path.strip("/").split("/")
+        job = _get_job(parts[2]) if len(parts) == 4 and parts[1] == "jobs" else None
+        if not job:
+            self._send_error_json(404, "任务不存在")
+            return
+        not_record = False
+        not_active = False
+        with _jobs_lock:
+            if job.get("input_type") != "record":
+                not_record = True
+            else:
+                ev = job.get("stop_event")
+                if job.get("status") != "running" or not job.get("stoppable") or ev is None:
+                    not_active = True
+                else:
+                    job["stop_requested"] = True
+        if not_record:
+            self._send_error_json(400, "只有钉钉课程录制任务可以停止")
+            return
+        if not_active:
+            self._send_error_json(409, "当前任务不在录制中，无法停止")
+            return
+        ev.set()
+        _job_log(job, "收到停止录制指令，正在收尾并开始解析…")
+        self._send_json({"ok": True, "job_id": job["id"], "stopping": True})
+
 
 def _banner(host, port, public_mode=False):
     local = "http://127.0.0.1:%d" % port
@@ -785,7 +909,7 @@ def _banner(host, port, public_mode=False):
     print(" sopgen 网页版 v%s 已启动" % __version__, flush=True)
     print(" 本机访问：%s" % local, flush=True)
     if public_mode:
-        print(" 公开模式：仅开放上传视频（本机路径/钉钉采集/运行记录已关闭）", flush=True)
+        print(" 公开模式：仅开放上传视频（本机路径/钉钉采集/课程录制/运行记录已关闭）", flush=True)
     else:
         for url in _lan_urls(port):
             print(" 局域网访问：%s" % url, flush=True)
@@ -827,7 +951,7 @@ def main(argv=None):
     parser.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0（允许局域网访问）")
     parser.add_argument("--port", type=int, default=8787, help="监听端口，默认 8787")
     parser.add_argument("--open", action="store_true", dest="open_browser", help="启动后自动打开浏览器")
-    parser.add_argument("--public", action="store_true", dest="public_mode", help="公网模式：仅允许上传视频，隐藏本机路径/钉钉采集/运行记录")
+    parser.add_argument("--public", action="store_true", dest="public_mode", help="公网模式：仅允许上传视频，隐藏本机路径/钉钉采集/课程录制/运行记录")
     args = parser.parse_args(argv)
     return run_server(args.host, args.port, args.open_browser, public_mode=args.public_mode)
 

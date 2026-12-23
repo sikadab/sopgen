@@ -180,6 +180,18 @@ class PipelineIntegrationTests(unittest.TestCase):
                 self.assertTrue(Path(res["docs"][k]).exists(), k)
 
 
+class RecordTests(unittest.TestCase):
+    def test_build_commands_and_elapsed(self):
+        from sopgen.record import build_video_cmd, build_mux_cmd, fmt_elapsed
+        cmd = " ".join(build_video_cmd("ffmpeg", "video.mkv", 10))
+        self.assertIn("ddagrab=output_idx=0:framerate=10", cmd)
+        self.assertIn("-an", cmd)
+        self.assertEqual(fmt_elapsed(65), "01:05")
+        self.assertEqual(fmt_elapsed(3665), "01:01:05")
+        self.assertIn("aac", build_mux_cmd("ffmpeg", "v.mkv", "a.wav", "out.mp4"))
+        self.assertIn("-an", build_mux_cmd("ffmpeg", "v.mkv", None, "out.mp4"))
+
+
 class WebTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -300,6 +312,53 @@ class WebTests(unittest.TestCase):
         self.assertFalse(res.get("ok"))
         status, res = self._post_json("/api/jobs/local", {"input_type": "bogus", "path": "x"})
         self.assertEqual(status, 400)
+
+    def test_record_stop_flow(self):
+        from sopgen import webapp
+        job = webapp._new_job("record", "录制测试")
+        ev = threading.Event()
+        with webapp._jobs_lock:
+            job["status"] = "running"
+            job["stoppable"] = True
+            job["stop_event"] = ev
+        video_job = webapp._new_job("video", "视频测试")
+        try:
+            status, res = self._post_json("/api/jobs/%s/stop" % job["id"], {})
+            self.assertEqual(status, 200, res)
+            self.assertTrue(ev.is_set())
+            self.assertTrue(job["stop_requested"])
+            status, res = self._post_json("/api/jobs/%s/stop" % job["id"], {})
+            self.assertEqual(status, 200, res)
+            with webapp._jobs_lock:
+                job["stoppable"] = False
+            status, res = self._post_json("/api/jobs/%s/stop" % job["id"], {})
+            self.assertEqual(status, 409, res)
+            status, res = self._post_json("/api/jobs/%s/stop" % video_job["id"], {})
+            self.assertEqual(status, 400, res)
+            status, res = self._post_json("/api/jobs/nope/stop", {})
+            self.assertEqual(status, 404, res)
+            _, _, body = self._get("/api/job/" + job["id"])
+            data = json.loads(body.decode("utf-8"))
+            self.assertTrue(data.get("stop_requested"))
+            self.assertFalse(data.get("stoppable"))
+        finally:
+            with webapp._jobs_lock:
+                webapp._jobs.pop(job["id"], None)
+                webapp._jobs.pop(video_job["id"], None)
+
+    def test_public_mode_blocks_record(self):
+        from sopgen import webapp
+        old = webapp.PUBLIC_MODE
+        webapp.PUBLIC_MODE = True
+        try:
+            _, _, body = self._get("/api/info")
+            self.assertTrue(json.loads(body.decode("utf-8")).get("public_mode"))
+            status, res = self._post_json("/api/jobs/record", {})
+            self.assertEqual(status, 403, res)
+            status, res = self._post_json("/api/jobs/abc/stop", {})
+            self.assertEqual(status, 403, res)
+        finally:
+            webapp.PUBLIC_MODE = old
 
 
 if __name__ == "__main__":
