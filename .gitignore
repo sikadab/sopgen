@@ -1,0 +1,19 @@
+# 运行时输出与缓存
+out/
+output/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+web_uploads/
+
+# 本地临时文件
+*.tmp
+*.log
+_gh/
+
+# 随项目分发的大体积 vendored 依赖（ffmpeg 二进制超过 GitHub 100MB 限制）
+# 只保留钉钉采集录音所需的 NAudio.dll
+vendor/*
+!vendor/naudio/
+!vendor/naudio/NAudio.dll

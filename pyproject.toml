@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sopgen"
+version = "0.1.0"
+description = "Parse DingTalk/local nursing training videos into SOP and candidate rubric documents"
+requires-python = ">=3.10"
+dependencies = ["pillow", "numpy", "python-docx", "winocr"]
+
+[project.optional-dependencies]
+video = ["imageio-ffmpeg"]
+asr = ["faster-whisper"]
+
+[project.scripts]
+sopgen = "sopgen.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sopgen*"]
+
+[tool.setuptools.package-data]
+sopgen = ["profiles/**/*.md", "profiles/**/*.json", "collect/*.ps1", "webui.html"]
