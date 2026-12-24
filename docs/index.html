@@ -100,7 +100,7 @@
           </div>
 
           <div class="error-box" id="errorBox" hidden></div>
-          <p class="hint">解析在浏览器内完成，视频不会上传到服务器。首次运行需加载约 10 MB 的 OCR 模型，视频越长耗时越久；中途关闭页面会中断解析。</p>
+          <p class="hint">解析在浏览器内完成，视频不会上传到服务器。首次运行需下载约 8 MB 的 OCR 组件和语言模型（网络慢时可能要等 1–2 分钟），视频越长耗时越久；中途关闭页面会中断解析。</p>
         </div>
       </section>
 
@@ -114,8 +114,10 @@
             <button class="btn btn-soft btn-sm" id="copyBtn" type="button">复制 Markdown</button>
             <button class="btn btn-ghost btn-sm" id="dlMdBtn" type="button">下载 Markdown</button>
             <button class="btn btn-primary btn-sm" id="dlDocxBtn" type="button">下载 Word</button>
+            <a class="btn btn-soft btn-sm" id="dlDocxFallback" hidden>直接保存 Word</a>
           </div>
         </div>
+        <p class="docx-note" id="docxNote" hidden></p>
 
         <div class="empty-state" id="emptyState">
           <div class="empty-icon" aria-hidden="true">

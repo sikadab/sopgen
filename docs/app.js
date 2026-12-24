@@ -8,7 +8,8 @@
     file: null,
     busy: false,
     result: null,
-    tab: 'sop'
+    tab: 'sop',
+    docx: null
   };
 
   var els = {
@@ -21,7 +22,8 @@
     resultSub: $('resultSub'), resultActions: $('resultActions'), emptyState: $('emptyState'),
     resultBox: $('resultBox'), metrics: $('metrics'), warnBox: $('warnBox'), preview: $('preview'),
     tabs: Array.prototype.slice.call(document.querySelectorAll('.tab')),
-    copyBtn: $('copyBtn'), dlMdBtn: $('dlMdBtn'), dlDocxBtn: $('dlDocxBtn')
+    copyBtn: $('copyBtn'), dlMdBtn: $('dlMdBtn'), dlDocxBtn: $('dlDocxBtn'),
+    dlDocxFallback: $('dlDocxFallback'), docxNote: $('docxNote')
   };
 
   function esc(s){
@@ -186,6 +188,7 @@
         state.tab = tab.getAttribute('data-tab');
         els.tabs.forEach(function(t){ var on = t === tab; t.classList.toggle('active', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); });
         els.preview.innerHTML = renderMarkdown(state.result[tabKey(state.tab)]);
+        scheduleDocxBuild();
       });
     });
     els.copyBtn.addEventListener('click', copyMarkdown);
@@ -237,6 +240,8 @@
     els.emptyState.hidden = true;
     els.resultBox.hidden = false;
     els.resultActions.hidden = false;
+    invalidateDocx();
+    scheduleDocxBuild();
     resetProgress();
   }
 
@@ -309,31 +314,81 @@
     els.emptyState.hidden = false;
     els.resultBox.hidden = true;
     els.resultActions.hidden = true;
+    invalidateDocx();
     els.resultSub.textContent = '上传视频后，结果会显示在这里';
     resetProgress();
   }
 
-  function downloadBlob(blob, filename){
-    var url = URL.createObjectURL(blob);
+  function triggerDownload(url, filename){
     var a = document.createElement('a');
-    a.href = url; a.download = filename;
+    a.href = url; a.download = filename; a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
-    setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 800);
+    setTimeout(function(){ a.remove(); }, 1200);
+  }
+  function downloadBlob(blob, filename){
+    var url = URL.createObjectURL(blob);
+    triggerDownload(url, filename);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 800);
   }
   function downloadMd(){
     if (!state.result) return;
+    if (!window.SopgenDocx){ showError('导出组件未加载成功，请刷新页面重试。'); return; }
     var blob = new Blob([currentMd()], {type: 'text/markdown;charset=utf-8'});
     downloadBlob(blob, window.SopgenDocx.safeName(state.result.title) + ' - ' + tabLabel(state.tab) + '.md');
   }
+  function invalidateDocx(){
+    if (state.docx && state.docx.url) { try { URL.revokeObjectURL(state.docx.url); } catch(e){} }
+    state.docx = null;
+    if (els.dlDocxFallback){ els.dlDocxFallback.hidden = true; els.dlDocxFallback.removeAttribute('href'); }
+    if (els.docxNote){ els.docxNote.hidden = true; els.docxNote.textContent = ''; }
+  }
+  async function buildDocx(){
+    if (!state.result) return null;
+    if (!window.SopgenDocx || !window.docx) throw new Error('Word 导出组件未加载成功，请刷新页面重试');
+    var md = currentMd();
+    var filename = window.SopgenDocx.safeName(state.result.title) + ' - ' + tabLabel(state.tab) + '.docx';
+    if (state.docx && state.docx.md === md && state.docx.filename === filename) return state.docx;
+    var blob = await window.SopgenDocx.mdToBlob(md);
+    if (state.docx && state.docx.url) { try { URL.revokeObjectURL(state.docx.url); } catch(e){} }
+    var url = URL.createObjectURL(blob);
+    state.docx = { md: md, filename: filename, blob: blob, url: url };
+    if (els.dlDocxFallback){
+      els.dlDocxFallback.href = url;
+      els.dlDocxFallback.setAttribute('download', filename);
+      els.dlDocxFallback.hidden = false;
+    }
+    if (els.docxNote){
+      els.docxNote.textContent = 'Word 已生成。如果点击“下载 Word”没有开始下载，请点“直接保存 Word”备用链接。';
+      els.docxNote.hidden = false;
+    }
+    return state.docx;
+  }
+  var docxBuildTimer = null;
+  function scheduleDocxBuild(){
+    if (docxBuildTimer) clearTimeout(docxBuildTimer);
+    docxBuildTimer = setTimeout(function(){
+      docxBuildTimer = null;
+      if (!state.result || state.busy) return;
+      buildDocx().catch(function(){});
+    }, 60);
+  }
   async function downloadDocx(){
-    if (!state.result || !window.SopgenDocx) return;
+    if (!state.result) return;
+    if (!window.SopgenDocx || !window.docx){ showError('Word 导出组件未加载成功，请刷新页面重试。'); return; }
     els.dlDocxBtn.disabled = true;
     var old = els.dlDocxBtn.textContent;
     els.dlDocxBtn.textContent = '正在生成…';
     try {
-      var blob = await window.SopgenDocx.mdToBlob(currentMd());
-      downloadBlob(blob, window.SopgenDocx.safeName(state.result.title) + ' - ' + tabLabel(state.tab) + '.docx');
+      var item = await buildDocx();
+      var isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if (isTouch && navigator.canShare && navigator.canShare({ files: [new File([item.blob], item.filename, { type: item.blob.type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })] })) {
+        try {
+          await navigator.share({ files: [new File([item.blob], item.filename, { type: item.blob.type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })], title: item.filename });
+          return;
+        } catch(shareErr){ /* user cancelled or unsupported: fall through to download */ }
+      }
+      triggerDownload(item.url, item.filename);
     } catch(e){
       showError('生成 Word 文档失败：' + (e && e.message ? e.message : e));
     } finally {

@@ -1158,8 +1158,8 @@ svg{display:block;}
     var docs = {};
     files.forEach(function(f){ docs[f.key] = f; });
     var actions = [];
-    if(docs.sop_docx) actions.push('<a class="btn small primary" href="' + esc(docs.sop_docx.download) + '">下载操作标准 Word</a>');
-    if(docs.rubric_docx) actions.push('<a class="btn small ghost" href="' + esc(docs.rubric_docx.download) + '">下载评分标准 Word</a>');
+    if(docs.sop_docx) actions.push('<a class="btn small primary" href="' + esc(docs.sop_docx.download) + '" download>下载操作标准 Word</a>');
+    if(docs.rubric_docx) actions.push('<a class="btn small ghost" href="' + esc(docs.rubric_docx.download) + '" download>下载评分标准 Word</a>');
     $("#resultDocs").innerHTML = actions.join("");
     var total = (res.ocr_ok || 0) + (res.ocr_failed || 0);
     var ocrText = (res.ocr_ok || 0) + " / " + total;
