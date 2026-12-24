@@ -256,6 +256,7 @@ svg{display:block;}
   flex:1; display:flex; align-items:center; gap:10px; border:1px solid #e0eae6; background:#fbfdfc;
   border-radius:11px; padding:9px 10px; text-align:left; min-width:0; transition:all .15s ease;
 }
+a.doc-open{text-decoration:none; color:inherit;}
 .doc-open:hover{border-color:#b7d3ca; background:#f3f9f7;}
 .doc-open.active{border-color:var(--teal); background:#ecf7f4; box-shadow:inset 3px 0 0 var(--teal);}
 .doc-ico{width:32px; height:32px; border-radius:8px; background:#e8f2ef; color:#2b6259; display:grid; place-items:center; font-size:9px; font-weight:800; letter-spacing:.03em; flex-shrink:0;}
@@ -1204,28 +1205,42 @@ svg{display:block;}
       $("#inlinePreview").innerHTML = '<p>请查看解析质量报告。</p>';
       return;
     }
-    files.forEach(function(f, idx){
+    var firstMd = files.filter(function(f){ return f.kind === "md"; })[0];
+    files.forEach(function(f){
       var ext = String(f.kind || "").toUpperCase();
       var icoCls = f.kind === "docx" ? "docx" : (f.key === "report" ? "report" : "");
       var row = document.createElement("div");
       row.className = "doc-row";
-      row.innerHTML = '<button type="button" class="doc-open' + (idx === 0 ? ' active' : '') + '" data-preview="' + esc(f.url) + '" data-title="' + esc(f.label) + '">'
-        + '<span class="doc-ico ' + icoCls + '">' + esc(ext) + '</span>'
-        + '<span class="doc-meta"><strong>' + esc(f.label) + '</strong><small>' + fmtSize(f.size) + '</small></span></button>'
+      var inner = '<span class="doc-ico ' + icoCls + '">' + esc(ext) + '</span>'
+        + '<span class="doc-meta"><strong>' + esc(f.label) + '</strong><small>' + fmtSize(f.size) + '</small></span>';
+      var card;
+      if(f.kind === "md"){
+        card = '<button type="button" class="doc-open' + (f === firstMd ? ' active' : '') + '" data-preview="' + esc(f.url) + '" data-title="' + esc(f.label) + '">' + inner + '</button>';
+      } else {
+        card = '<a class="doc-open" href="' + esc(f.download) + '" download title="点击下载 ' + esc(f.name) + '">' + inner + '</a>';
+      }
+      row.innerHTML = card
         + '<a class="doc-dl" href="' + esc(f.download) + '" title="下载 ' + esc(f.name) + '">'
         + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M4 20h16"/></svg></a>';
       list.appendChild(row);
     });
-    var firstMd = files.filter(function(f){ return f.kind === "md"; })[0] || files[0];
-    if(firstMd && firstMd.kind === "md"){
+    if(firstMd){
       loadInlinePreview(firstMd.url, firstMd.label);
-    } else if(firstMd){
-      $("#previewLabel").textContent = firstMd.label;
-      $("#inlinePreview").innerHTML = '<p>Word 文档已生成，请点击下载按钮查看。</p>';
+    } else {
+      $("#previewLabel").textContent = "文档预览";
+      $("#inlinePreview").innerHTML = '<p>Word 文档已生成，请点击左侧的 Word 卡片或下载按钮保存后用 Word / WPS 打开。</p>';
     }
   }
 
+  function isDocxPreview(url){
+    return /\.docx(?:$|[?#&])/i.test(String(url || ""));
+  }
   async function loadInlinePreview(url, label){
+    if(isDocxPreview(url)){
+      $("#previewLabel").textContent = label + " · Word 文档";
+      $("#inlinePreview").innerHTML = '<div class="notice notice-info">Word 文档不支持在网页里直接预览（浏览器会把二进制内容显示成乱码）。请点击左侧 Word 卡片或下载按钮保存后，用 Word / WPS 打开。</div>';
+      return;
+    }
     $("#previewLabel").textContent = label + " · Markdown 预览";
     var el = $("#inlinePreview");
     el.innerHTML = '<div class="loading"><span class="spinner"></span>正在读取文档…</div>';
@@ -1430,6 +1445,10 @@ svg{display:block;}
   }
 
   function openModal(title, url){
+    if(isDocxPreview(url)){
+      showError("Word 文档不支持网页预览，请从下载按钮保存后查看。");
+      return;
+    }
     var modal = $("#modal");
     modal.classList.add("open");
     modal.setAttribute("aria-hidden", "false");
@@ -1468,7 +1487,7 @@ svg{display:block;}
       openModal(btn.dataset.title || "文档预览", btn.dataset.preview);
     });
     document.addEventListener("click", function(e){
-      var btn = e.target.closest ? e.target.closest("#docList .doc-open") : null;
+      var btn = e.target.closest ? e.target.closest("#docList .doc-open[data-preview]") : null;
       if(!btn) return;
       $$("#docList .doc-open").forEach(function(b){ b.classList.remove("active"); });
       btn.classList.add("active");
