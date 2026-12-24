@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>sopgen · 护理操作视频解析</title>
+  <meta name="description" content="上传护理操作视频，在浏览器内完成抽帧 OCR，生成可下载的 SOP 标准、评分表和解析质量报告（Word / Markdown）。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23117a65'/%3E%3Ctext x='50%25' y='55%25' text-anchor='middle' dominant-baseline='middle' font-family='Arial' font-weight='bold' font-size='28' fill='white'%3Esg%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap nav">
+      <div class="brand">
+        <div class="logo">sg</div>
+        <div>
+          <strong>sopgen</strong>
+          <span>护理操作解析 · 在线版</span>
+        </div>
+      </div>
+      <div class="nav-right">
+        <span class="badge">浏览器内解析</span>
+        <a href="https://github.com/sikadab/sopgen" target="_blank" rel="noopener">GitHub 仓库</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <p class="eyebrow">Nursing Operation Studio · Online</p>
+      <h1>把一段操作视频，<br>变成可下载的标准文档。</h1>
+      <p class="lead">上传护理操作视频，浏览器自动抽帧、识别画面文字与操作标签，生成 SOP、评分表解析草稿和解析质量报告。无需登录，全程在本机浏览器内完成。</p>
+      <div class="chips">
+        <span>无需登录</span>
+        <span>视频不上传</span>
+        <span>导出 Word / Markdown</span>
+        <span>最多 300 MB</span>
+      </div>
+    </section>
+
+    <div class="grid">
+      <section class="card upload-card">
+        <div class="card-head">
+          <div>
+            <h2>上传视频</h2>
+            <p>支持 MP4 / MOV / WebM，建议 2GB 以内</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="dropzone" id="dropzone">
+            <input type="file" id="fileInput" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,video/x-msvideo,.mp4,.mov,.webm,.mkv,.avi" aria-label="选择视频文件">
+            <div class="dz-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M20 16v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3"/></svg>
+            </div>
+            <p class="dz-title">点击选择视频，或把文件拖到这里</p>
+            <p class="dz-sub" id="dzSub">最大 300 MB · 视频只在本机读取</p>
+          </div>
+          <div class="file-meta" id="fileMeta" hidden>
+            <span class="fname" id="fileName"></span>
+            <span id="fileSize"></span>
+            <button class="fclear" id="fileClear" type="button">移除</button>
+          </div>
+
+          <div class="form-grid">
+            <div class="field full">
+              <label for="opName">操作名称</label>
+              <input type="text" id="opName" placeholder="如：静脉采血技术" maxlength="60" autocomplete="off">
+            </div>
+            <div class="field full">
+              <label for="templateSel">文档模板</label>
+              <select id="templateSel">
+                <option value="profile">静脉采血技术（内置模板）</option>
+                <option value="generic">通用草稿（其他操作类型）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="intervalSel">抽帧间隔</label>
+              <select id="intervalSel">
+                <option value="0.5">0.5 秒 · 更精细</option>
+                <option value="0.85" selected>0.85 秒 · 标准</option>
+                <option value="1.2">1.2 秒 · 更快</option>
+                <option value="2">2 秒 · 快速预览</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="dateInput">文档日期</label>
+              <input type="date" id="dateInput">
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button class="btn btn-primary" id="startBtn" type="button" disabled>开始解析</button>
+            <button class="btn btn-ghost" id="resetBtn" type="button">重置</button>
+          </div>
+
+          <div class="progress-box" id="progressBox" hidden>
+            <div class="progress-top"><strong id="progressText">准备中</strong><span id="progressPercent">0%</span></div>
+            <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+            <p class="progress-stage" id="progressStage">等待开始</p>
+          </div>
+
+          <div class="error-box" id="errorBox" hidden></div>
+          <p class="hint">解析在浏览器内完成，视频不会上传到服务器。首次运行需加载约 10 MB 的 OCR 模型，视频越长耗时越久；中途关闭页面会中断解析。</p>
+        </div>
+      </section>
+
+      <section class="card result-card">
+        <div class="card-head">
+          <div>
+            <h2>解析结果</h2>
+            <p id="resultSub">上传视频后，结果会显示在这里</p>
+          </div>
+          <div class="result-actions" id="resultActions" hidden>
+            <button class="btn btn-soft btn-sm" id="copyBtn" type="button">复制 Markdown</button>
+            <button class="btn btn-ghost btn-sm" id="dlMdBtn" type="button">下载 Markdown</button>
+            <button class="btn btn-primary btn-sm" id="dlDocxBtn" type="button">下载 Word</button>
+          </div>
+        </div>
+
+        <div class="empty-state" id="emptyState">
+          <div class="empty-icon" aria-hidden="true">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h8M8 9h2"/></svg>
+          </div>
+          <h3>还没有解析结果</h3>
+          <p>在左侧上传一段操作视频并点击“开始解析”，这里会显示 SOP、评分表和质量报告，并可下载 Word 文档。</p>
+        </div>
+
+        <div class="result-box" id="resultBox" hidden>
+          <div class="metrics" id="metrics"></div>
+          <div class="warn-box" id="warnBox" hidden></div>
+          <div class="tabs" role="tablist" aria-label="结果视图">
+            <button class="tab active" type="button" role="tab" data-tab="sop" aria-selected="true">SOP 标准</button>
+            <button class="tab" type="button" role="tab" data-tab="rubric" aria-selected="false">评分表</button>
+            <button class="tab" type="button" role="tab" data-tab="quality" aria-selected="false">质量报告</button>
+          </div>
+          <article class="markdown" id="preview" aria-live="polite"></article>
+        </div>
+      </section>
+    </div>
+
+    <section class="info-section" aria-labelledby="howTitle">
+      <h2 id="howTitle">使用说明</h2>
+      <div class="info-grid">
+        <article class="info-card">
+          <div class="ic-icon">1</div>
+          <h3>三步完成解析</h3>
+          <p>① 上传能看清画面文字的护理操作视频；② 选择模板和抽帧间隔，点击“开始解析”；③ 查看 SOP、评分表与质量报告，下载 Word 或 Markdown 文档。抽帧间隔越小识别越细，但耗时更长。</p>
+        </article>
+        <article class="info-card">
+          <div class="ic-icon">2</div>
+          <h3>浏览器版能力范围</h3>
+          <ul>
+            <li>已包含：上传视频、抽帧 OCR、模板渲染、质量报告、Word / Markdown 导出。</li>
+            <li>未包含：钉钉课程录屏、钉钉窗口采集、本机路径读取、系统声音录制——这些仍需使用本机 Python 版。</li>
+            <li>内置“静脉采血技术”模板；其他操作可选通用草稿，规范内容需人工补充。</li>
+          </ul>
+        </article>
+        <article class="info-card">
+          <div class="ic-icon">3</div>
+          <h3>隐私与结果说明</h3>
+          <p>视频不会上传到服务器，所有识别和文档生成都在当前浏览器内完成；OCR 模型由本站静态文件提供。自动解析是辅助草稿，时间点和文字可能存在识别误差，正式培训考核请以所在医院制度与官方评分表为准。</p>
+        </article>
+      </div>
+    </section>
+
+    <footer>
+      <div class="wrap footer-inner" style="padding:0">
+        <span>sopgen · 护理操作视频解析（GitHub Pages 静态版）</span>
+        <span><a href="https://github.com/sikadab/sopgen" target="_blank" rel="noopener">源码与说明</a> · 浏览器内解析，不上传视频</span>
+      </div>
+    </footer>
+  </main>
+
+  <script src="vendor/tesseract/tesseract.min.js" defer></script>
+  <script src="vendor/docx/index.umd.js" defer></script>
+  <script src="pipeline.js" defer></script>
+  <script src="docx-export.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>

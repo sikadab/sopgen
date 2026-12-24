@@ -9,9 +9,14 @@ sopgen 把护理操作培训视频（钉钉 e护助手课程直播采集、钉�
 
 ## 仓库与网页版入口
 
-- GitHub 私有仓库：https://github.com/sikadab/sopgen
-- 网页版是 Python 服务（Windows OCR / ffmpeg 在本机运行）：克隆后执行 `start_web.cmd`，打开 http://127.0.0.1:8787 。GitHub Pages 只托管静态页面，承载不了后端解析服务。
-- 公开模式：`python -m sopgen web --host 0.0.0.0 --port 8787 --public`，仅开放“上传视频”解析（关闭本机路径、钉钉采集、钉钉课程录制、运行记录、环境自检；单文件上限 300MB、最多 2 个任务并发），适合通过 cloudflared 隧道或反向代理给公网使用。
+- 在线版（免安装，任何浏览器打开即用）：https://sikadab.github.io/sopgen/
+  - 纯浏览器静态版（GitHub Pages）：视频只在本机浏览器内抽帧解析，不上传服务器；使用 Tesseract.js OCR 与 docx.js 导出，首次打开需加载约 10 MB OCR 模型。
+  - 功能：上传视频 → 生成 SOP / 评分表 / 质量报告 → 在线预览 → 下载 Word 或 Markdown；支持内置“静脉采血技术”模板和通用草稿；单文件上限 300 MB。
+  - 限制：静态版不包含本机路径读取、钉钉窗口采集、钉钉课程录屏与系统声音录制；这些需要 Windows 本机完整版。
+- GitHub 仓库：https://github.com/sikadab/sopgen
+- 本机 / 局域网完整版（Windows OCR / ffmpeg / 钉钉采集 / 录屏）：克隆后执行 `start_web.cmd`，或 `python -m sopgen web --port 8787 --open`，打开 http://127.0.0.1:8787 。
+- 自建公网入口（公开模式）：`python -m sopgen web --host 0.0.0.0 --port 8787 --public`，仅开放“上传视频”解析（关闭本机路径、钉钉采集、钉钉课程录制、运行记录、环境自检；单文件上限 300MB、最多 2 个任务并发），适合通过 cloudflared 隧道或反向代理给公网使用。
+- 静态站源码在 `docs/`，由 `.github/workflows/pages.yml` 自动部署到 GitHub Pages（推送 main 时触发）。
 
 ## 环境与依赖
 
